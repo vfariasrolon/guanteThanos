@@ -9,7 +9,7 @@
 ### Requisitos
 - Python 3.10+
 - Node.js 18+ (incluye `pnpm` como gestor de paquetes seguro)
-- **Opcional para C/C++**: `clang-tidy` y `cppcheck` — `brew install llvm cppcheck` en macOS, `apt install clang-tidy cppcheck` en Linux
+- **Para C/C++**: `clang-tidy` y `cppcheck` — `brew install llvm cppcheck` en macOS, `apt install clang-tidy cppcheck` en Linux
 
 ### Configurar entorno virtual
 ```bash
@@ -36,7 +36,7 @@ clang-tidy --version
 cppcheck --version
 ```
 
-Ambas son opcionales; si no están instaladas, `guante.py` omitirá el linting C/C++ con una advertencia.
+Si no están instaladas, el guante devolverá un mensaje indicando cómo instalarlas.
 
 ## 📋 Comandos disponibles
 
@@ -66,11 +66,11 @@ python3 guante.py audit frontend_vista.html
 # Python
 python3 guante.py audit backend.py
 
-# C/C++ (clang-tidy + cppcheck)
-python3 guante.py audit firmware.cpp
-
-# C (cppcheck)
+# C (cppcheck --enable=all --quiet)
 python3 guante.py audit driver.c
+
+# C++ (clang-tidy: bugprone, performance, readability)
+python3 guante.py audit firmware.cpp
 ```
 
 ---
@@ -82,7 +82,7 @@ El comando `lint` ejecuta el linter más rápido disponible para cada lenguaje:
 | Lenguaje   | Herramienta    | Comando |
 |------------|----------------|---------|
 | `.c`, `.h` | `cppcheck`     | `lint archivo.c` |
-| `.cpp`, `.hpp`, `.cc` | `clang-tidy` | `lint firmware.cpp` |
+| `.cpp`, `.hpp`, `.cc`, `.cxx` | `clang-tidy --fix` | `lint firmware.cpp` |
 | `.py`      | `pylint`       | `lint backend.py` |
 | `.js`, `.html`, `.ts` | ESLint vía pnpm dlx | `lint app.js` |
 
@@ -119,6 +119,7 @@ Es la metáfora de **"ponerse el guante quirúrgico"** para intervenir archivos 
 
 ### ¿Qué tan granular es el index?
 - **Python:** detecta `def`, `class`
+- **C/C++:** detecta definiciones de funciones en `.c`, `.cpp`, `.h`, `.hpp`, `.cc`, `.cxx`
 - **JS/TS/React:** detecta `function`, `class`, arrow functions `const x = () =>`
 - **HTML:** detecta `<div>`, `<section>`, `<script>` y además funciones JS dentro de `<script>` (prefijo `JS:`)
 - **No detecta:** funciones anidadas dentro de otras funciones (límite del regex, no usa AST)
@@ -130,4 +131,5 @@ cd /Users/Apple/proyectos/guante
 source .venv/bin/activate
 python3 guante.py index /ruta/a/tu/archivo.html
 python3 guante.py audit /ruta/a/tu/archivo.js
+python3 guante.py lint /ruta/a/tu/firmware.c
 ```

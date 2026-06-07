@@ -129,7 +129,7 @@ def generar_indice_codigo(ruta_archivo: str) -> str:
     ext = os.path.splitext(ruta_archivo)[1].lower()
     if ext == '.py': patron = patrones["Python"]
     elif ext in ['.js', '.jsx', '.ts', '.tsx']: patron = patrones["JS_React"]
-    elif ext in ['.c', '.cpp', '.h']: patron = patrones["C_CPP"]
+    elif ext in ['.c', '.cpp', '.h', '.hpp', '.cc', '.cxx']: patron = patrones["C_CPP"]
     elif ext in ['.html', '.htm']: patron = patrones["HTML"]
     else: return "Formato no soportado para indexación rápida por AST/Regex."
 
@@ -322,8 +322,180 @@ def auditar_codigo(ruta_archivo: str) -> str:
             return "Error: El análisis excedió el tiempo límite (30s)"
         except Exception as e:
             return f"Error al ejecutar el linter: {str(e)}"
+    elif ext in ['.c', '.h']:
+        cmd = f"cppcheck --enable=all --quiet {ruta_archivo}"
+        try:
+            resultado = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+            salida = resultado.stdout.strip()
+            errores = resultado.stderr.strip()
+            if not salida and not errores:
+                return f"✅ Auditoría limpia: sin problemas en {ruta_archivo}"
+            return f"🔍 Auditoría de {ruta_archivo}:\n{salida}\n{errores}"
+        except FileNotFoundError:
+            return "Error: cppcheck no está instalado. Instálalo con: sudo apt install cppcheck"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar cppcheck: {str(e)}"
+
+    elif ext in ['.cpp', '.cc', '.cxx', '.hpp']:
+        cmd = f"clang-tidy {ruta_archivo} --checks='-*,bugprone-*,performance-*,readability-*'"
+        try:
+            resultado = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+            salida = resultado.stdout.strip()
+            errores = resultado.stderr.strip()
+            if not salida and not errores:
+                return f"✅ Auditoría limpia: sin problemas en {ruta_archivo}"
+            return f"🔍 Auditoría de {ruta_archivo}:\n{salida}\n{errores}"
+        except FileNotFoundError:
+            return "Error: clang-tidy no está instalado. Instálalo con: sudo apt install clang-tidy"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar clang-tidy: {str(e)}"
+
     else:
-        return f"Formato no soportado. Solo Python (.py), JavaScript/TypeScript (.js,.ts,.jsx,.tsx) y HTML (.html,.htm)"
+        return f"Formato no soportado. Solo C (.c,.h), C++ (.cpp,.cc,.hpp), Python (.py), JavaScript/TypeScript (.js,.ts,.jsx,.tsx) y HTML (.html,.htm)"
+
+@mcp.tool()
+def lint_codigo(ruta_archivo: str) -> str:
+    """
+    Ejecuta el linter nativo más rápido para cada lenguaje.
+    C/C++: clang-tidy (C++) o cppcheck (C) con checks completos.
+    Python: pylint. JavaScript/HTML: ESLint vía pnpm dlx.
+    ÚSALO para revisar estilo y errores rápidamente.
+    """
+    if not os.path.exists(ruta_archivo):
+        return f"Error: Archivo no encontrado -> {ruta_archivo}"
+
+    ext = os.path.splitext(ruta_archivo)[1].lower()
+
+    if ext == '.py':
+        cmd = f"pylint --disable=C0114 {ruta_archivo}"
+        try:
+            resultado = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+            salida = (resultado.stdout + resultado.stderr).strip()
+            if not salida:
+                return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+            return f"🔧 Lint de {ruta_archivo}:\n{salida}"
+        except FileNotFoundError:
+            return "Error: pylint no está instalado. Instálalo con: pip install pylint"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar pylint: {str(e)}"
+
+    elif ext in ['.c', '.h']:
+        cmd = f"cppcheck --enable=all {ruta_archivo}"
+        try:
+            resultado = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+            salida = resultado.stdout.strip()
+            errores = resultado.stderr.strip()
+            if not salida and not errores:
+                return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+            return f"🔧 Lint de {ruta_archivo}:\n{salida}\n{errores}"
+        except FileNotFoundError:
+            return "Error: cppcheck no está instalado. Instálalo con: sudo apt install cppcheck"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar cppcheck: {str(e)}"
+
+    elif ext in ['.cpp', '.cc', '.cxx', '.hpp']:
+        cmd = f"clang-tidy {ruta_archivo} --checks='*' --fix"
+        try:
+            resultado = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+            salida = resultado.stdout.strip()
+            errores = resultado.stderr.strip()
+            if not salida and not errores:
+                return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+            return f"🔧 Lint de {ruta_archivo} (--fix aplicado):\n{salida}\n{errores}"
+        except FileNotFoundError:
+            return "Error: clang-tidy no está instalado. Instálalo con: sudo apt install clang-tidy"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar clang-tidy: {str(e)}"
+
+    elif ext in ['.js', '.jsx', '.ts', '.tsx']:
+        cmd = f"pnpm dlx eslint --no-config-lookup --format json --fix {ruta_archivo}"
+        try:
+            resultado = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+            raw_stdout = (resultado.stdout or '').strip()
+            raw_stderr = (resultado.stderr or '').strip()
+            if raw_stderr and not raw_stdout:
+                return f"🔧 Lint de {ruta_archivo}:\n{raw_stderr}"
+            if not raw_stdout:
+                return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+            try:
+                report = json.loads(raw_stdout)
+                issues = []
+                for file_report in report:
+                    for msg in file_report.get('messages', []):
+                        issues.append(f"Línea {msg.get('line', '?')}:{msg.get('column', '?')} [{msg.get('ruleId', '')}] {msg.get('message', '')}")
+                if not issues:
+                    return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+                return f"🔧 Lint de {ruta_archivo}:\n" + "\n".join(issues)
+            except json.JSONDecodeError:
+                return f"🔧 Lint de {ruta_archivo}:\n{raw_stdout}"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar ESLint: {str(e)}"
+
+    elif ext in ['.html', '.htm']:
+        try:
+            with open(ruta_archivo, 'r', encoding='utf-8') as f:
+                lineas_html = f.readlines()
+            js_lines = []
+            line_map = {}
+            dentro = False
+            for i, linea in enumerate(lineas_html, 1):
+                if re.search(r'<\s*script[^>]*>', linea, re.IGNORECASE):
+                    dentro = True
+                    continue
+                if dentro and re.search(r'<\s*/script\s*>', linea, re.IGNORECASE):
+                    dentro = False
+                    continue
+                if dentro:
+                    js_line_num = len(js_lines) + 1
+                    js_lines.append(linea.rstrip())
+                    line_map[js_line_num] = i
+            if not js_lines:
+                return f"✅ Lint limpio: sin <script> en el HTML, nada que analizar en {ruta_archivo}"
+            js_content = "\n".join(js_lines)
+            cmd = [
+                "npx", "eslint", "--no-config-lookup", "--format", "json",
+                "--stdin", "--stdin-filename", "lint_temp.js"
+            ]
+            resultado = subprocess.run(cmd, input=js_content, capture_output=True, text=True, timeout=30)
+            raw_stdout = (resultado.stdout or '').strip()
+            raw_stderr = (resultado.stderr or '').strip()
+            if raw_stderr and not raw_stdout:
+                return f"🔧 Lint de {ruta_archivo}:\n{raw_stderr}"
+            if not raw_stdout:
+                return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+            try:
+                report = json.loads(raw_stdout)
+                issues = []
+                for file_report in report:
+                    for msg in file_report.get('messages', []):
+                        js_line = msg.get('line', 0)
+                        html_line = line_map.get(js_line, '?')
+                        issues.append(f"HTML Línea {html_line} (JS:{js_line}) [{msg.get('ruleId', '')}] {msg.get('message', '')}")
+                if not issues:
+                    return f"✅ Lint limpio: sin problemas en {ruta_archivo}"
+                return f"🔧 Lint de {ruta_archivo}:\n" + "\n".join(issues)
+            except json.JSONDecodeError:
+                return f"🔧 Lint de {ruta_archivo}:\n{raw_stdout}"
+        except subprocess.TimeoutExpired:
+            return "Error: El análisis excedió el tiempo límite (30s)"
+        except Exception as e:
+            return f"Error al ejecutar ESLint: {str(e)}"
+
+    else:
+        return f"Formato no soportado. Solo Python (.py), C (.c,.h), C++ (.cpp,.cc,.hpp), JavaScript/TypeScript (.js,.ts,.jsx,.tsx) y HTML (.html,.htm)"
+
 
 # MODO CLI (Para cuando se invoca directamente)
 # ==========================================
@@ -370,6 +542,11 @@ if __name__ == "__main__":
     # --- Comando: audit ---
     parser_audit = subparsers.add_parser("audit", help="Auditar código (variables/funciones huérfanas)")
     parser_audit.add_argument("archivo", help="Ruta del archivo a auditar")
+
+    # --- Comando: lint ---
+    parser_lint = subparsers.add_parser("lint", help="Lint rápido nativo (cppcheck/clang-tidy/pylint/eslint)")
+    parser_lint.add_argument("archivo", help="Ruta del archivo a analizar")
+
     args = parser.parse_args()
 
     if args.comando == "index":
@@ -395,6 +572,9 @@ if __name__ == "__main__":
         print(leer_puerto_serial(args.puerto, args.baudrate, args.timeout))
     elif args.comando == "audit":
         print(auditar_codigo(args.archivo))
+
+    elif args.comando == "lint":
+        print(lint_codigo(args.archivo))
 
     elif args.comando == "serve":
         print("===================================================")
